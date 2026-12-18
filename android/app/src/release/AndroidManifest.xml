@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      隐私承诺：正式版不申请网络权限。即使某个依赖库声明了它，也在这里移除。
+      （debug/profile 版本保留 INTERNET，仅供 Flutter 热重载与调试工具使用。）
+    -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+</manifest>
