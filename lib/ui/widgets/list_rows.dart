@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/util/dates.dart';
 import '../../core/util/markdown.dart';
 import '../../data/models/record_view.dart';
-import 'secure_image.dart';
-import 'security_widgets.dart';
+import 'attachment_image.dart';
+import 'common.dart';
 
 /// 文件夹行：名称 + 里面有什么。
 class FolderTile extends StatelessWidget {
@@ -79,13 +79,13 @@ class RecordTile extends ConsumerWidget {
       trailing = IconButton(
         tooltip: '复制密码',
         icon: const Icon(Icons.content_copy_outlined, size: 20),
-        onPressed: () => copySecret(ref, context, password),
+        onPressed: () => copyText(context, password, label: '密码'),
       );
     } else if (record.coverUid != null) {
       trailing = SizedBox(
         width: 40,
         height: 40,
-        child: SecureImage(uid: record.coverUid!, cacheWidth: 40, borderRadius: BorderRadius.circular(6)),
+        child: AttachmentImage(uid: record.coverUid!, cacheWidth: 40, borderRadius: BorderRadius.circular(6)),
       );
     } else {
       trailing = Text(

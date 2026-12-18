@@ -5,7 +5,6 @@ import '../../../core/util/dates.dart';
 import '../../../data/models/record_view.dart';
 import '../../../data/repositories/record_repository.dart';
 import '../../../state/providers.dart';
-import '../../../state/session.dart';
 import '../../widgets/common.dart';
 
 class TrashScreen extends ConsumerWidget {

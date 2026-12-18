@@ -6,9 +6,7 @@ import '../../../state/providers.dart';
 import '../../../state/settings.dart';
 import '../../widgets/common.dart';
 import 'about_screen.dart';
-import 'audit_screen.dart';
 import 'backup_screen.dart';
-import 'security_screen.dart';
 import 'trash_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -22,7 +20,6 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final lastBackup = ref.watch(lastBackupProvider).value;
     final trash = ref.watch(trashProvider).value?.length ?? 0;
-    final audit = ref.watch(auditProvider).value;
     final stats = ref.watch(statsProvider).value;
     final cs = Theme.of(context).colorScheme;
 
@@ -30,24 +27,6 @@ class SettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         children: [
-          ListTile(
-            leading: const Icon(Icons.lock_outline),
-            title: const Text('安全与隐私'),
-            subtitle: Text('${AppSettings.autoLockOptions[settings.autoLockSeconds]}自动锁定'
-                '${settings.biometricEnabled ? '，已开启生物识别' : ''}'),
-            onTap: () => _push(context, const SecurityScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.key_outlined),
-            title: const Text('密码检查'),
-            subtitle: Text(audit == null || audit.total == 0
-                ? '没有密码字段'
-                : audit.issueCount == 0
-                    ? '${audit.total} 个密码，没有发现问题'
-                    : '${audit.issueCount} 条记录需要处理'),
-            onTap: () => _push(context, const AuditScreen()),
-          ),
-          const Divider(),
           ListTile(
             leading: const Icon(Icons.inventory_2_outlined),
             title: const Text('备份、导入与导出'),

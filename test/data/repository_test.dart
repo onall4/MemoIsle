@@ -1,10 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:memoisle/core/crypto/bytes.dart';
 import 'package:memoisle/data/db/connection.dart';
 import 'package:memoisle/data/db/database.dart';
 import 'package:memoisle/data/models/record_field.dart';
@@ -21,8 +19,8 @@ void main() {
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('memoisle_repo');
-    db = openEncryptedDatabase(File('${dir.path}/test.db'), Bytes.toHex(Bytes.random(32)));
-    repo = RecordRepository(db, AttachmentStore(Directory('${dir.path}/att'), Bytes.random(32)));
+    db = openDatabase(File('${dir.path}/test.db'));
+    repo = RecordRepository(db, AttachmentStore(Directory('${dir.path}/att')));
   });
 
   tearDown(() async {
@@ -42,28 +40,17 @@ void main() {
         ]),
       );
 
-  group('加密数据库文件', () {
-    test('落盘文件不含明文，且错误密钥无法打开', () async {
-      final file = File('${dir.path}/enc.db');
-      final key = Bytes.toHex(Bytes.random(32));
-      final d1 = openEncryptedDatabase(file, key);
-      final r1 = RecordRepository(d1, AttachmentStore(Directory('${dir.path}/a1'), Bytes.random(32)));
-      await r1.save(note('海边的秘密基地 SECRET_MARKER_42'));
-      await d1.close();
+  test('数据库是普通 SQLite 文件，关闭后重新打开数据仍在', () async {
+    final file = File('${dir.path}/plain.db');
+    final store = AttachmentStore(Directory('${dir.path}/a1'));
+    final d1 = openDatabase(file);
+    await RecordRepository(d1, store).save(note('海边的秘密基地'));
+    await d1.close();
+    expect(String.fromCharCodes((await file.readAsBytes()).take(15)), 'SQLite format 3');
 
-      final raw = await file.readAsBytes();
-      expect(ascii.decode(raw.sublist(0, 15), allowInvalid: true), isNot('SQLite format 3'));
-      expect(latin1.decode(raw).contains('SECRET_MARKER_42'), isFalse);
-
-      final wrong = openEncryptedDatabase(file, Bytes.toHex(Bytes.random(32)));
-      await expectLater(wrong.customSelect('SELECT 1').get(), throwsA(anything));
-      await wrong.close();
-
-      final d2 = openEncryptedDatabase(file, key);
-      final r2 = RecordRepository(d2, AttachmentStore(Directory('${dir.path}/a1'), Bytes.random(32)));
-      expect((await r2.watchRecordsIn(null).first).single.body, contains('SECRET_MARKER_42'));
-      await d2.close();
-    });
+    final d2 = openDatabase(file);
+    expect((await RecordRepository(d2, store).watchRecordsIn(null).first).single.body, '海边的秘密基地');
+    await d2.close();
   });
 
   group('文件夹层级', () {
@@ -180,10 +167,9 @@ void main() {
       expect(r.preview, '买瓷砖 记得比价');
     });
 
-    test('密码字段修改时保留历史与修改时间', () async {
+    test('密码字段修改时保留历史', () async {
       final id = await repo.save(account('Mail', 'first-password'));
       var f = (await repo.getRecord(id))!.fields;
-      expect(f.fields[1].changedAt, isNotNull);
       expect(f.history, isEmpty);
 
       await repo.save(RecordDraft(
@@ -199,22 +185,10 @@ void main() {
       await repo.save(RecordDraft(id: id, title: 'Mail 2', fields: f));
       expect((await repo.getRecord(id))!.fields.history.length, 1);
     });
-
-    test('密码检查：弱密码与重复使用', () async {
-      await repo.save(account('A', '123456'));
-      await repo.save(account('B', 'Same-Strong-Pass-2024!x'));
-      await repo.save(account('C', 'Same-Strong-Pass-2024!x'));
-      await repo.save(note('没有密码字段的记录'));
-      final r = await repo.watchAudit().first;
-      expect(r.total, 3);
-      expect(r.weak.map((e) => e.record.title), ['A']);
-      expect(r.reused.single.length, 2);
-      expect(r.issueCount, 3);
-    });
   });
 
   group('搜索', () {
-    test('中文子串、短词、多关键词、字段值；敏感字段不入索引', () async {
+    test('中文子串、短词、多关键词、字段值', () async {
       final home = await repo.createFolder('家里');
       await repo.save(note('护照放在书房抽屉左边，旁边是户口本', folderId: home, title: '证件位置'));
       await repo.save(note('学习 Flutter 的状态管理'));
@@ -223,7 +197,6 @@ void main() {
         fields: RecordFields(fields: [
           RecordField(type: FieldType.email, label: '邮箱', value: 'octocat@example.com'),
           RecordField(type: FieldType.password, label: '密码', value: 'UniquePasswordXYZ'),
-          RecordField(type: FieldType.secret, label: 'PIN', value: '987654321'),
         ]),
       ));
 
@@ -232,10 +205,7 @@ void main() {
       expect((await repo.search('flutter 管理')).length, 1);
       expect(await repo.search('flutter 护照'), isEmpty);
       expect((await repo.search('octocat')).single.title, 'GitHub');
-      expect(await repo.search('UniquePasswordXYZ'), isEmpty);
-      expect(await repo.search('987654321'), isEmpty);
-      final rows = await db.customSelect('SELECT content FROM record_search').get();
-      expect(rows.any((r) => r.read<String>('content').contains('UniquePassword')), isFalse);
+      expect((await repo.search('UniquePasswordXYZ')).single.title, 'GitHub');
 
       expect((await repo.searchFolders('家')).single.name, '家里');
     });
@@ -249,7 +219,7 @@ void main() {
     });
   });
 
-  test('附件加密写盘、读取，编辑时移除会清理文件', () async {
+  test('附件写盘、读取，编辑时移除会清理文件', () async {
     final bytes = Uint8List.fromList(List.generate(5000, (i) => i % 251));
     final id = await repo.save(RecordDraft(
       body: '有图',
@@ -259,7 +229,7 @@ void main() {
     final att = (await repo.getAttachments(id)).single;
     final file = File('${dir.path}/att/${att.uid}.bin');
     expect(await file.exists(), isTrue);
-    expect(await file.readAsBytes(), isNot(bytes));
+    expect(await file.readAsBytes(), bytes);
     expect(await repo.attachments.read(att.uid), bytes);
 
     await repo.save(RecordDraft(id: id, body: '无图'));

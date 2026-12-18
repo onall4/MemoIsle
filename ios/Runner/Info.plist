@@ -16,12 +16,10 @@
 	<string>6.0</string>
 	<key>CFBundleName</key>
 	<string>MemoIsle</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>使用面容 ID 快速解锁你的记录。密钥保存在系统钥匙串中。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>为日记添加照片。照片会被加密后保存在 MemoIsle 内，不会上传。</string>
+	<string>为记录添加照片。照片保存在 MemoIsle 内。</string>
 	<key>NSCameraUsageDescription</key>
-	<string>为日记拍摄照片。照片会被加密后保存在 MemoIsle 内，不会上传。</string>
+	<string>为记录拍摄照片。照片保存在 MemoIsle 内。</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundlePackageType</key>

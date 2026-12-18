@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../core/security/password_strength.dart';
 import '../db/database.dart';
 import '../models/record_field.dart';
 import '../models/record_view.dart';
@@ -91,7 +90,7 @@ r.*,
         ..orderBy([(a) => OrderingTerm.asc(a.position), (a) => OrderingTerm.asc(a.id)]))
       .get();
 
-  /// 全文搜索：按空白切分关键词，每个词都需命中标题、正文或非敏感字段。
+  /// 全文搜索：按空白切分关键词，每个词都需命中标题、正文或字段。
   /// 3 个字符以上走 FTS5 trigram 索引，更短的词退回 LIKE。
   Future<List<RecordView>> search(String query, {int limit = 200}) {
     final terms = _terms(query);
@@ -270,7 +269,7 @@ r.*,
   Future<int> save(RecordDraft d) async {
     final now = _now();
     final newAttachmentUids = <String>[];
-    // 先把新附件加密写盘（事务外，避免长时间持有写锁）。
+    // 先把新附件写盘（事务外，避免长时间持有写锁）。
     final freshUids = <AttachmentDraft, String>{};
     for (final a in d.attachments) {
       if (a.bytes != null) {
@@ -353,7 +352,7 @@ r.*,
     }
   }
 
-  /// 进入全文索引的内容：正文 + 非敏感字段，绝不包含密码等敏感值。
+  /// 进入全文索引的内容：正文 + 字段。
   static String _searchContent(String body, RecordFields fields) => '${fields.searchableText}\n$body';
 
   Future<void> _index(int id, String title, String content) async {
@@ -496,9 +495,9 @@ r.*,
     return items.length;
   }
 
-  // ───────────────────────── 统计 / 密码检查 ─────────────────────────
+  // ───────────────────────── 统计 ─────────────────────────
 
-  Stream<VaultStats> watchStats() => db
+  Stream<RecordStats> watchStats() => db
       .customSelect(
         '''SELECT
              (SELECT count(*) FROM records WHERE deleted_at IS NULL) AS records,
@@ -507,40 +506,11 @@ r.*,
         readsFrom: {db.records, db.folders, db.attachments},
       )
       .watchSingle()
-      .map((r) => VaultStats(
+      .map((r) => RecordStats(
             records: r.read<int>('records'),
             folders: r.read<int>('folders'),
             attachments: r.read<int>('atts'),
           ));
-
-  /// 检查所有"密码"类型的字段：弱密码、重复使用、一年以上未更换。
-  Stream<AuditReport> watchAudit() => _views(
-        "r.deleted_at IS NULL AND r.fields IS NOT NULL AND r.fields LIKE '%\"t\":\"password\"%'",
-        const [],
-        orderBy: 'r.title COLLATE NOCASE',
-      ).watch().map((records) {
-        final weak = <PasswordRef>[];
-        final old = <PasswordRef>[];
-        final byPassword = <String, List<PasswordRef>>{};
-        final now = DateTime.now();
-        var total = 0;
-        for (final r in records) {
-          for (final f in r.fields.ofType(FieldType.password)) {
-            total++;
-            final ref = PasswordRef(r, f);
-            if (PasswordStrength.evaluate(f.value).score <= 1) weak.add(ref);
-            byPassword.putIfAbsent(f.value, () => []).add(ref);
-            final changed = f.changedAt ?? r.row.createdAt.toLocal();
-            if (now.difference(changed).inDays > 365) old.add(ref);
-          }
-        }
-        return AuditReport(
-          weak: weak,
-          reused: byPassword.values.where((g) => g.length > 1).toList(),
-          old: old,
-          total: total,
-        );
-      });
 
   // ───────────────────────── 元数据 / 维护 ─────────────────────────
 

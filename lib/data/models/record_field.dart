@@ -3,24 +3,23 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 /// 字段类型。字段是一种通用的记录方式（类似"属性"），不代表记录属于某个场景：
-/// 账号可以是"用户名 + 密码 + 网址"，银行卡可以是"卡号（隐藏文本）+ 开户行"，
+/// 账号可以是"用户名 + 密码 + 网址"，银行卡可以是"卡号 + 开户行"，
 /// 东西放在哪可以是"位置"——由用户自己组合。
 enum FieldType {
   text('文本', Icons.short_text),
-  password('密码', Icons.key_outlined, isSecret: true),
-  secret('隐藏文本', Icons.visibility_off_outlined, isSecret: true),
+  password('密码', Icons.key_outlined, keepsHistory: true),
   url('网址', Icons.link),
-  totp('两步验证', Icons.timer_outlined, isSecret: true),
+  totp('两步验证', Icons.timer_outlined, keepsHistory: true),
   phone('电话', Icons.phone_outlined),
   email('邮箱', Icons.alternate_email);
 
-  const FieldType(this.label, this.icon, {this.isSecret = false});
+  const FieldType(this.label, this.icon, {this.keepsHistory = false});
 
   final String label;
   final IconData icon;
 
-  /// 敏感字段：默认遮挡、复制后自动清空剪贴板、不进入搜索索引、导出 Markdown 时省略。
-  final bool isSecret;
+  /// 修改时保留旧值，防止改错后找不回。
+  final bool keepsHistory;
 
   TextInputType get keyboard => switch (this) {
         FieldType.url => TextInputType.url,
@@ -31,41 +30,35 @@ enum FieldType {
 }
 
 class RecordField {
-  const RecordField({required this.type, this.label = '', this.value = '', this.changedAt});
+  const RecordField({required this.type, this.label = '', this.value = ''});
 
   final FieldType type;
   final String label;
   final String value;
 
-  /// 敏感字段最后一次修改的时间，用于"一年未更换"提醒。
-  final DateTime? changedAt;
-
   String get displayLabel => label.trim().isEmpty ? type.label : label.trim();
 
-  RecordField copyWith({FieldType? type, String? label, String? value, DateTime? Function()? changedAt}) =>
+  RecordField copyWith({FieldType? type, String? label, String? value}) =>
       RecordField(
         type: type ?? this.type,
         label: label ?? this.label,
         value: value ?? this.value,
-        changedAt: changedAt != null ? changedAt() : this.changedAt,
       );
 
   Map<String, Object> toJson() => {
         't': type.name,
         if (label.isNotEmpty) 'l': label,
         if (value.isNotEmpty) 'v': value,
-        if (changedAt != null) 'c': changedAt!.toUtc().toIso8601String(),
       };
 
   factory RecordField.fromJson(Map<String, dynamic> j) => RecordField(
         type: FieldType.values.asNameMap()[j['t']] ?? FieldType.text,
         label: j['l'] as String? ?? '',
         value: j['v'] as String? ?? '',
-        changedAt: j['c'] == null ? null : DateTime.parse(j['c'] as String).toLocal(),
       );
 }
 
-/// 敏感字段被修改前的旧值，防止改错后找不回。
+/// 字段被修改前的旧值（见 [FieldType.keepsHistory]）。
 class FieldHistoryItem {
   const FieldHistoryItem({required this.label, required this.value, required this.changedAt});
   final String label;
@@ -81,7 +74,7 @@ class FieldHistoryItem {
       );
 }
 
-/// 一条记录的全部字段及敏感字段的历史值。
+/// 一条记录的全部字段及历史值。
 class RecordFields {
   const RecordFields({this.fields = const [], this.history = const []});
 
@@ -120,20 +113,20 @@ class RecordFields {
   /// 列表上用于快速复制的密码。
   String? get primaryPassword => ofType(FieldType.password).firstOrNull?.value;
 
-  /// 列表上用于辨认记录的一行：第一个非敏感、非空字段的值。
+  /// 列表上用于辨认记录的一行：第一个非空字段的值（跳过密码和两步验证，它们不便于辨认）。
   String get summary {
     for (final f in fields) {
-      if (!f.type.isSecret && f.value.trim().isNotEmpty) {
+      if (f.type != FieldType.password && f.type != FieldType.totp && f.value.trim().isNotEmpty) {
         return f.type == FieldType.url ? hostOf(f.value) : f.value.trim();
       }
     }
     return '';
   }
 
-  /// 进入全文索引的内容（不含任何敏感字段）。
+  /// 进入全文索引的内容（两步验证密钥除外，没有搜索意义）。
   String get searchableText => [
         for (final f in fields)
-          if (!f.type.isSecret && f.value.trim().isNotEmpty) '${f.displayLabel} ${f.value}',
+          if (f.type != FieldType.totp && f.value.trim().isNotEmpty) '${f.displayLabel} ${f.value}',
       ].join('\n');
 
   static String hostOf(String url) {
@@ -143,32 +136,20 @@ class RecordFields {
     return uri != null && uri.host.isNotEmpty ? uri.host : u;
   }
 
-  /// 保存时与旧版本对比：敏感字段的值变化时，把旧值推入历史并更新修改时间。
+  /// 保存时与旧版本对比：值变化的字段若需保留历史，把旧值推入历史。
   RecordFields mergedWith(RecordFields? previous, DateTime now) {
     final prev = previous ?? empty;
     final hist = <FieldHistoryItem>[];
-    final merged = <RecordField>[];
-    for (final f in fields) {
-      if (!f.type.isSecret) {
-        merged.add(f.copyWith(changedAt: () => null));
-        continue;
-      }
+    for (final f in fields.where((f) => f.type.keepsHistory)) {
       final old = prev.fields
           .where((p) => p.type == f.type && p.displayLabel == f.displayLabel)
           .firstOrNull;
-      if (old == null) {
-        merged.add(f.copyWith(changedAt: () => f.value.isEmpty ? null : (f.changedAt ?? now)));
-      } else if (old.value == f.value) {
-        merged.add(f.copyWith(changedAt: () => old.changedAt ?? f.changedAt));
-      } else {
-        if (old.value.isNotEmpty) {
-          hist.add(FieldHistoryItem(label: old.displayLabel, value: old.value, changedAt: now));
-        }
-        merged.add(f.copyWith(changedAt: () => now));
+      if (old != null && old.value.isNotEmpty && old.value != f.value) {
+        hist.add(FieldHistoryItem(label: old.displayLabel, value: old.value, changedAt: now));
       }
     }
     return RecordFields(
-      fields: merged,
+      fields: fields,
       history: [...hist, ...prev.history].take(maxHistory).toList(),
     );
   }

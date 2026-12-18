@@ -3,8 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/backup/backup_service.dart';
 import '../data/db/database.dart';
 import '../data/models/record_view.dart';
-import 'session.dart';
+import '../data/repositories/record_repository.dart';
 import 'settings.dart';
+
+/// 在 main() 中注入。
+final repoProvider = Provider<RecordRepository>((ref) => throw UnimplementedError());
 
 /// 某个文件夹（null 为根目录）下的子文件夹。
 final foldersInProvider = StreamProvider.autoDispose.family<List<FolderView>, int?>(
@@ -30,12 +33,8 @@ final attachmentsProvider = StreamProvider.autoDispose.family<List<AttachmentRow
   (ref, id) => ref.watch(repoProvider).watchAttachments(id),
 );
 
-final statsProvider = StreamProvider.autoDispose<VaultStats>(
+final statsProvider = StreamProvider.autoDispose<RecordStats>(
   (ref) => ref.watch(repoProvider).watchStats(),
-);
-
-final auditProvider = StreamProvider.autoDispose<AuditReport>(
-  (ref) => ref.watch(repoProvider).watchAudit(),
 );
 
 final trashProvider = StreamProvider.autoDispose<List<TrashItem>>(
@@ -51,7 +50,7 @@ final backupServiceProvider = Provider.autoDispose<BackupService>(
   (ref) => BackupService(ref.watch(repoProvider)),
 );
 
-/// 通过桌面快捷方式启动时，解锁后要执行的动作。
+/// 通过桌面快捷方式启动时要执行的动作。
 class PendingActionNotifier extends Notifier<String?> {
   @override
   String? build() => null;

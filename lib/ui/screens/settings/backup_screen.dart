@@ -9,18 +9,13 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../../core/security/password_strength.dart';
 import '../../../core/util/dates.dart';
-import '../../../core/vault/vault_service.dart';
 import '../../../data/backup/backup_codec.dart';
 import '../../../data/backup/backup_service.dart';
 import '../../../data/backup/interop.dart';
 import '../../../state/providers.dart';
-import '../../../state/session.dart';
 import '../../../state/settings.dart';
-import '../../lock_guard.dart';
 import '../../widgets/common.dart';
-import '../../widgets/security_widgets.dart';
 
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -30,21 +25,18 @@ class BackupScreen extends ConsumerStatefulWidget {
 }
 
 class _BackupScreenState extends ConsumerState<BackupScreen> {
-  // ───────────── 导出加密备份 ─────────────
+  // ───────────── 导出备份 ─────────────
 
   Future<void> _export() async {
-    final password = await showDialog<String>(context: context, builder: (_) => const _BackupPasswordDialog());
-    if (password == null || !mounted) return;
-
     final dir = await getTemporaryDirectory();
     final stamp = Dates.dayKey(DateTime.now()).replaceAll('-', '');
     final file = File(p.join(dir.path, 'MemoIsle-$stamp.${BackupFormat.extension}'));
     final svc = ref.read(backupServiceProvider);
     final progress = ValueNotifier<(double, String)>((0, '准备中'));
     if (!mounted) return;
-    _showProgress('正在生成加密备份', progress);
+    _showProgress('正在生成备份', progress);
     try {
-      final m = await svc.export(file, password, onProgress: (v, s) => progress.value = (v, s));
+      final m = await svc.export(file, onProgress: (v, s) => progress.value = (v, s));
       if (!mounted) return;
       Navigator.of(context).pop(); // 进度框
       await _deliver(file, '${m.records} 条记录、${m.attachments} 张照片');
@@ -82,7 +74,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ListTile(
               leading: const Icon(Icons.ios_share),
               title: const Text('分享到…'),
-              subtitle: const Text('发送到电脑、网盘或其他应用（文件已加密）'),
+              subtitle: const Text('发送到电脑、网盘或其他应用'),
               onTap: () => Navigator.pop(ctx, 'share'),
             ),
             const SizedBox(height: 8),
@@ -93,20 +85,20 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     try {
       if (choice == 'save') {
         final bytes = await file.readAsBytes();
-        final uri = await LockGuard.run(() => FilePicker.saveFile(
-              fileName: p.basename(file.path),
-              bytes: bytes,
-              dialogTitle: '保存加密备份',
-            ));
+        final uri = await FilePicker.saveFile(
+          fileName: p.basename(file.path),
+          bytes: bytes,
+          dialogTitle: '保存备份',
+        );
         if (uri != null && mounted) showSnack(context, '已保存');
       } else if (choice == 'share') {
         if (!mounted) return;
         final box = context.findRenderObject() as RenderBox?;
-        await LockGuard.run(() => SharePlus.instance.share(ShareParams(
+        await SharePlus.instance.share(ShareParams(
               files: [XFile(file.path, mimeType: 'application/octet-stream')],
-              subject: 'MemoIsle 加密备份',
+              subject: 'MemoIsle 备份',
               sharePositionOrigin: box == null ? null : box.localToGlobal(Offset.zero) & box.size,
-            )));
+            ));
       }
     } catch (e) {
       if (mounted) showSnack(context, '操作失败：$e');
@@ -120,16 +112,16 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   // ───────────── 从备份恢复 ─────────────
 
   Future<File?> _pickToTemp(String name, {List<String>? extensions}) async {
-    final picked = await LockGuard.run(() => FilePicker.pickFile(
+    final picked = await FilePicker.pickFile(
           type: extensions == null ? FileType.any : FileType.custom,
           allowedExtensions: extensions,
-        ));
+        );
     if (picked == null) return null;
     final tmp = File(p.join((await getTemporaryDirectory()).path, name));
     final sink = tmp.openWrite();
     await sink.addStream(picked.readAsByteStream());
     await sink.close();
-    // 文件选择器自己缓存的副本（可能是明文 CSV）立即清除。
+    // 文件选择器自己缓存的副本不再需要。
     await FilePicker.clearTemporaryFiles().catchError((_) {});
     return tmp;
   }
@@ -138,32 +130,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final file = await _pickToTemp('import.memoisle');
     if (file == null || !mounted) return;
     final svc = ref.read(backupServiceProvider);
-    BackupManifest? manifest;
-    String? password;
-    await promptPassword(
-      context,
-      title: '输入备份密码',
-      label: '备份密码',
-      confirmText: '验证',
-      validator: (pw) async {
-        try {
-          manifest = await svc.inspect(file, pw);
-          password = pw;
-          return null;
-        } on WrongSecret {
-          return '密码不正确';
-        } on BackupFormatException catch (e) {
-          return e.message;
-        } on FormatException catch (e) {
-          return e.message;
-        }
-      },
-    );
-    if (manifest == null || password == null || !mounted) {
+    final BackupManifest m;
+    try {
+      m = await svc.inspect(file);
+    } catch (e) {
       await file.delete().catchError((_) => file);
+      if (mounted) showSnack(context, '无法读取备份：$e');
       return;
     }
-    final m = manifest!;
+    if (!mounted) return;
     final mode = await showDialog<ImportMode>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -204,7 +179,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final progress = ValueNotifier<(double, String)>((0, '准备中'));
     _showProgress('正在恢复', progress);
     try {
-      final r = await svc.import(file, password!, mode: mode, onProgress: (v, s) => progress.value = (v, s));
+      final r = await svc.import(file, mode: mode, onProgress: (v, s) => progress.value = (v, s));
       if (!mounted) return;
       Navigator.of(context).pop();
       await showDialog<void>(
@@ -243,7 +218,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
         context,
         title: '导入 ${preview.items.length} 个账号？',
         message: '识别为 ${preview.source}${preview.skipped > 0 ? '，跳过 ${preview.skipped} 行空数据' : ''}。'
-            '会放进一个新文件夹，原来的分组变成子文件夹。\n\n导入后请删除那份 CSV 文件，它是明文。',
+            '会放进一个新文件夹，原来的分组变成子文件夹。',
         confirmText: '导入',
       );
       if (!ok || !mounted) return;
@@ -265,33 +240,11 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       showSnack(context, '还没有记录');
       return;
     }
-    final ok = await confirm(
-      context,
-      title: '导出为 Markdown？',
-      message: '按文件夹层级导出全部记录。导出的文件是明文；密码等隐藏字段不会导出。',
-      confirmText: '导出',
-    );
-    if (!ok) return;
     final md = Interop.toMarkdown(records, folders);
     await _saveBytes('MemoIsle-${Dates.today()}.md', Uint8List.fromList(utf8.encode(md)), 'text/markdown');
   }
 
   Future<void> _exportCsv() async {
-    final session = ref.read(sessionProvider.notifier);
-    final ok = await confirm(
-      context,
-      title: '导出明文密码？',
-      message: '会生成包含全部密码的明文 CSV 文件（可导入 Bitwarden、Chrome 等），只在迁移时使用，用完立即删除。',
-      confirmText: '继续',
-      destructive: true,
-    );
-    if (!ok || !mounted) return;
-    final pw = await promptPassword(
-      context,
-      title: '验证主密码',
-      validator: (v) async => await session.verifyPassword(v) ? null : '密码不正确',
-    );
-    if (pw == null) return;
     final repo = ref.read(repoProvider);
     final folders = {for (final f in await repo.watchAllFolders().first) f.id: f};
     final csv = Interop.passwordsToCsv(await repo.allRecords(), folders);
@@ -300,7 +253,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   Future<void> _saveBytes(String name, Uint8List bytes, String mime) async {
     try {
-      final uri = await LockGuard.run(() => FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime));
+      final uri = await FilePicker.saveFile(fileName: name, bytes: bytes, mimeType: mime);
       if (uri != null && mounted) showSnack(context, '已保存');
     } catch (e) {
       if (mounted) showSnack(context, '保存失败：$e');
@@ -351,13 +304,13 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
             child: Text(
-              '数据只保存在这台手机上。定期导出加密备份，存到电脑或网盘；没有备份密码谁也打不开。',
+              '数据只保存在这台手机上。定期导出备份，存到电脑或网盘。',
               style: TextStyle(color: cs.onSurfaceVariant),
             ),
           ),
           ListTile(
             leading: const Icon(Icons.upload_file),
-            title: const Text('导出加密备份'),
+            title: const Text('导出备份'),
             subtitle: Text(
               last == null ? '还没有备份过' : '上次：${Dates.dateTime(last)}',
               style: last == null ? TextStyle(color: cs.error) : null,
@@ -405,93 +358,17 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('导出为 Markdown'),
-            subtitle: const Text('按文件夹层级，明文，不含密码'),
+            subtitle: const Text('按文件夹层级'),
             onTap: _exportMarkdown,
           ),
           ListTile(
             leading: const Icon(Icons.output),
-            title: const Text('导出密码（明文 CSV）'),
+            title: const Text('导出密码（CSV）'),
             subtitle: const Text('迁移到其他密码管理器时使用'),
             onTap: _exportCsv,
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 设置备份密码（输入两次）。
-class _BackupPasswordDialog extends StatefulWidget {
-  const _BackupPasswordDialog();
-
-  @override
-  State<_BackupPasswordDialog> createState() => _BackupPasswordDialogState();
-}
-
-class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
-  final _a = TextEditingController();
-  final _b = TextEditingController();
-  bool _obscure = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _a.addListener(() => setState(() {}));
-    _b.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    _b.dispose();
-    super.dispose();
-  }
-
-  bool get _ok => _a.text.length >= 8 && _a.text == _b.text && PasswordStrength.evaluate(_a.text).score >= 2;
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('设置备份密码'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('恢复时需要这个密码。可以和主密码相同，但务必记住。'),
-            const SizedBox(height: 16),
-            TextField(
-              enableIMEPersonalizedLearning: false,
-              controller: _a,
-              obscureText: _obscure,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: '备份密码',
-                suffixIcon: IconButton(
-                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            StrengthMeter(password: _a.text, showDetails: false),
-            const SizedBox(height: 12),
-            TextField(
-              enableIMEPersonalizedLearning: false,
-              controller: _b,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                labelText: '再输入一次',
-                errorText: _b.text.isNotEmpty && _a.text != _b.text ? '两次输入不一致' : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-        FilledButton(onPressed: _ok ? () => Navigator.pop(context, _a.text) : null, child: const Text('开始备份')),
-      ],
     );
   }
 }

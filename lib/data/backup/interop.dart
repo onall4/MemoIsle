@@ -1,4 +1,4 @@
-import '../../core/security/totp.dart';
+import '../../core/util/totp.dart';
 import '../../core/util/csv.dart';
 import '../../core/util/dates.dart';
 import '../db/database.dart';
@@ -131,7 +131,7 @@ abstract final class Interop {
     return (items.length, rootName);
   }
 
-  /// 导出含密码字段的记录为 CSV（明文！界面上会二次确认）。格式兼容 Bitwarden / Chrome 导入。
+  /// 导出含密码字段的记录为 CSV。格式兼容 Bitwarden / Chrome 导入。
   static String passwordsToCsv(List<RecordView> records, Map<int, FolderRow> folders) {
     final rows = <List<String>>[
       ['folder', 'name', 'login_uri', 'login_username', 'login_password', 'login_totp', 'notes'],
@@ -141,7 +141,7 @@ abstract final class Interop {
       final password = f.primaryPassword;
       if (password == null) continue;
       final user = f.fields
-              .where((x) => !x.type.isSecret && x.type != FieldType.url && x.value.isNotEmpty)
+              .where((x) => !const {FieldType.password, FieldType.totp, FieldType.url}.contains(x.type) && x.value.isNotEmpty)
               .firstOrNull
               ?.value ??
           '';
@@ -163,7 +163,7 @@ abstract final class Interop {
     return Csv.encode(rows);
   }
 
-  /// 按文件夹层级导出全部记录为一个 Markdown 文件。敏感字段（密码等）不导出。
+  /// 按文件夹层级导出全部记录为一个 Markdown 文件。
   static String toMarkdown(List<RecordView> records, List<FolderRow> folders) {
     final sb = StringBuffer('# MemoIsle 导出\n\n导出时间：${Dates.dateTime(DateTime.now())}\n\n');
     final byParent = <int?, List<FolderRow>>{};
@@ -182,7 +182,7 @@ abstract final class Interop {
       for (final r in list) {
         sb.writeln('### ${r.displayTitle}\n');
         for (final f in r.fields.fields.where((f) => f.value.isNotEmpty)) {
-          sb.writeln('- ${f.displayLabel}：${f.type.isSecret ? '（未导出）' : f.value}');
+          sb.writeln('- ${f.displayLabel}：${f.value}');
         }
         if (r.fields.fields.isNotEmpty) sb.writeln();
         if (r.body.trim().isNotEmpty) sb.writeln('${r.body.trim()}\n');

@@ -6,12 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/db/database.dart';
 import '../../data/models/record_view.dart';
 import '../../state/providers.dart';
-import '../../state/session.dart';
 import '../nav.dart';
 import '../widgets/common.dart';
 import '../widgets/list_rows.dart';
 
-/// 搜索全部文件夹与记录（在加密数据库内的全文索引上执行，完全离线）。
+/// 搜索全部文件夹与记录（全文索引，完全离线）。
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -69,7 +68,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       appBar: AppBar(
         titleSpacing: 0,
         title: TextField(
-          enableIMEPersonalizedLearning: false,
           controller: _c,
           autofocus: true,
           onChanged: _onChanged,

@@ -5,12 +5,10 @@ import '../../../data/db/database.dart';
 import '../../../data/models/record_view.dart';
 import '../../../data/repositories/record_repository.dart';
 import '../../../state/providers.dart';
-import '../../../state/session.dart';
 import '../../../state/settings.dart';
 import '../../nav.dart';
 import '../../widgets/common.dart';
 import '../../widgets/list_rows.dart';
-import '../settings/audit_screen.dart';
 import '../settings/backup_screen.dart';
 import '../settings/settings_screen.dart';
 import 'folder_picker.dart';
@@ -197,6 +195,13 @@ class _FolderScreenState extends ConsumerState<FolderScreen> {
       });
     }
 
+    // 应用已打开时点桌面快捷方式，也要立即响应。
+    if (_isRoot) {
+      ref.listen(pendingActionProvider, (_, next) {
+        if (next != null) _consumePending();
+      });
+    }
+
     final folders = ref.watch(foldersInProvider(widget.folderId)).value;
     final records = ref.watch(recordsInProvider(widget.folderId)).value;
     final sort = ref.watch(settingsProvider.select((s) => s.sortMode));
@@ -220,8 +225,6 @@ class _FolderScreenState extends ConsumerState<FolderScreen> {
                   await _deleteFolder(self!);
                 case 'settings':
                   await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SettingsScreen()));
-                case 'lock':
-                  await ref.read(sessionProvider.notifier).lock();
               }
             },
             itemBuilder: (_) => [
@@ -231,7 +234,6 @@ class _FolderScreenState extends ConsumerState<FolderScreen> {
                 const PopupMenuItem(value: 'move', child: Text('移动文件夹…')),
                 const PopupMenuItem(value: 'delete', child: Text('删除文件夹')),
               ],
-              const PopupMenuItem(value: 'lock', child: Text('锁定')),
               const PopupMenuItem(value: 'settings', child: Text('设置')),
             ],
           ),
@@ -353,17 +355,6 @@ class _RootNotices extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final notices = <Widget>[];
-
-    final audit = ref.watch(auditProvider).value;
-    if (audit != null && audit.issueCount > 0) {
-      notices.add(_notice(
-        context,
-        Icons.warning_amber_rounded,
-        cs.error,
-        '${audit.issueCount} 条记录的密码需要处理',
-        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AuditScreen())),
-      ));
-    }
 
     final days = ref.watch(settingsProvider.select((s) => s.backupReminderDays));
     final last = ref.watch(lastBackupProvider);

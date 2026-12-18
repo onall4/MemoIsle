@@ -1,5 +1,5 @@
 name: memoisle
-description: "MemoIsle - 纯本地加密记录：日记、想法与密码库。"
+description: "MemoIsle - 纯本地记录：用文件夹整理各种需要记住的事。"
 publish_to: 'none'
 
 version: 1.0.0+1
@@ -16,18 +16,16 @@ dependencies:
   # 状态管理
   flutter_riverpod: ^3.5.0
 
-  # 加密数据库（drift + SQLite3MultipleCiphers，见文件末尾的 hooks 配置）
+  # 数据库
   drift: ^2.36.0
   sqlite3: ^3.9.3
   path_provider: ^2.1.6
   path: ^1.9.1
 
-  # 密码学：hashlib 提供 Argon2id，cryptography 提供 XChaCha20-Poly1305 / HMAC
-  cryptography: ^2.9.0
+  # 两步验证码（TOTP）所需的 HMAC
   hashlib: ^4.1.0
 
   # 平台能力
-  biometric_storage: ^6.0.0-dev.9
   shared_preferences: ^2.5.6
   image_picker: ^1.2.4
   file_picker: ^13.6.1
@@ -48,9 +46,3 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-# 让 package:sqlite3 打包 SQLite3MultipleCiphers（整库加密），而不是普通 SQLite。
-hooks:
-  user_defines:
-    sqlite3:
-      source: sqlite3mc

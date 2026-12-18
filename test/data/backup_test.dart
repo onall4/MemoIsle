@@ -3,10 +3,7 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:memoisle/core/crypto/bytes.dart';
-import 'package:memoisle/core/crypto/kdf.dart';
 import 'package:memoisle/core/util/csv.dart';
-import 'package:memoisle/core/vault/vault_service.dart';
 import 'package:memoisle/data/backup/backup_codec.dart';
 import 'package:memoisle/data/backup/backup_service.dart';
 import 'package:memoisle/data/backup/interop.dart';
@@ -33,12 +30,12 @@ void main() {
   });
 
   RecordRepository newRepo(String name) {
-    final db = openEncryptedDatabase(File('${dir.path}/$name.db'), Bytes.toHex(Bytes.random(32)));
+    final db = openDatabase(File('${dir.path}/$name.db'));
     dbs.add(db);
-    return RecordRepository(db, AttachmentStore(Directory('${dir.path}/$name-att'), Bytes.random(32)));
+    return RecordRepository(db, AttachmentStore(Directory('${dir.path}/$name-att')));
   }
 
-  BackupService service(RecordRepository r) => BackupService(r, kdfParams: KdfParams.fastForTests);
+  BackupService service(RecordRepository r) => BackupService(r);
 
   /// 根目录：一条笔记；"生活/证件" 中：一条带照片的记录；"账号" 中：一条带密码字段的记录。
   Future<void> seed(RecordRepository r) async {
@@ -64,19 +61,19 @@ void main() {
     ));
   }
 
-  test('导出后在全新保险库中完整恢复（含文件夹层级）', () async {
+  test('导出后在全新数据库中完整恢复（含文件夹层级）', () async {
     final a = newRepo('a');
     await seed(a);
     final file = File('${dir.path}/backup.memoisle');
-    final m = await service(a).export(file, 'backup-pass');
+    final m = await service(a).export(file);
     expect(m.records, 3);
     expect(m.folders, 3);
     expect(m.attachments, 1);
     expect(await a.getMeta(BackupService.lastBackupKey), isNotNull);
 
     final b = newRepo('b');
-    expect((await service(b).inspect(file, 'backup-pass')).records, 3);
-    final r = await service(b).import(file, 'backup-pass');
+    expect((await service(b).inspect(file)).records, 3);
+    final r = await service(b).import(file);
     expect(r.added, 3);
     expect(r.attachments, 1);
 
@@ -99,21 +96,21 @@ void main() {
     final a = newRepo('a');
     await seed(a);
     final file = File('${dir.path}/b1.memoisle');
-    await service(a).export(file, 'p');
+    await service(a).export(file);
 
-    final again = await service(a).import(file, 'p');
+    final again = await service(a).import(file);
     expect(again.added, 0);
     expect(again.skipped, 3);
     expect((await a.watchFoldersIn(null).first).length, 2);
 
     final b = newRepo('b');
-    await service(b).import(file, 'p');
+    await service(b).import(file);
     final rootNote = (await a.watchRecordsIn(null).first).single;
     await Future<void>.delayed(const Duration(milliseconds: 5));
     await a.save(RecordDraft(id: rootNote.id, body: '修改后的想法'));
     final file2 = File('${dir.path}/b2.memoisle');
-    await service(a).export(file2, 'p');
-    final r = await service(b).import(file2, 'p');
+    await service(a).export(file2);
+    final r = await service(b).import(file2);
     expect(r.updated, 1);
     expect((await b.watchRecordsIn(null).first).single.body, '修改后的想法');
   });
@@ -122,33 +119,37 @@ void main() {
     final a = newRepo('a');
     await seed(a);
     final file = File('${dir.path}/x.memoisle');
-    await service(a).export(file, 'p');
+    await service(a).export(file);
     final b = newRepo('b');
     await b.createFolder('本机独有');
     await b.save(const RecordDraft(body: '本机独有'));
-    await service(b).import(file, 'p', mode: ImportMode.replace);
+    await service(b).import(file, mode: ImportMode.replace);
     expect((await b.watchFoldersIn(null).first).map((f) => f.name).toSet(), {'生活', '账号'});
     expect((await b.watchRecordsIn(null).first).single.body, isNot('本机独有'));
   });
 
-  test('错误密码、篡改与截断都会被发现', () async {
+  test('截断、旧版加密备份与无关文件都给出明确错误', () async {
     final a = newRepo('a');
     await seed(a);
     final file = File('${dir.path}/t.memoisle');
-    await service(a).export(file, 'right');
-
-    await expectLater(service(a).inspect(file, 'wrong'), throwsA(isA<WrongSecret>()));
-
+    await service(a).export(file);
     final bytes = await file.readAsBytes();
-    final tampered = File('${dir.path}/tampered.memoisle')
-      ..writeAsBytesSync(Uint8List.fromList(bytes)..[bytes.length - 100] ^= 1);
-    await expectLater(service(newRepo('c')).import(tampered, 'right'), throwsA(isA<BackupFormatException>()));
 
-    final truncated = File('${dir.path}/trunc.memoisle')..writeAsBytesSync(bytes.sublist(0, bytes.length - 60));
-    await expectLater(service(newRepo('d')).import(truncated, 'right'), throwsA(isA<BackupFormatException>()));
+    for (final cut in [1, 10, 60, 1000]) {
+      final truncated = File('${dir.path}/trunc$cut.memoisle')..writeAsBytesSync(bytes.sublist(0, bytes.length - cut));
+      await expectLater(service(newRepo('d$cut')).import(truncated), throwsA(isA<BackupFormatException>()));
+    }
+
+    const header = '{"format":1,"kdf":{},"salt":""}';
+    final old = File('${dir.path}/old.memoisle')
+      ..writeAsBytesSync([...BackupFormat.magic, 0, 0, 0, header.length, ...header.codeUnits, 1, 2, 3]);
+    await expectLater(
+      service(a).inspect(old),
+      throwsA(isA<BackupFormatException>().having((e) => e.message, 'message', contains('旧版本'))),
+    );
 
     final notBackup = File('${dir.path}/junk.memoisle')..writeAsStringSync('hello world, not a backup file');
-    await expectLater(service(a).inspect(notBackup, 'right'), throwsA(isA<BackupFormatException>()));
+    await expectLater(service(a).inspect(notBackup), throwsA(isA<BackupFormatException>()));
   });
 
   group('CSV', () {
@@ -206,7 +207,7 @@ void main() {
     });
   });
 
-  test('Markdown 按文件夹层级导出，敏感字段不导出', () async {
+  test('Markdown 按文件夹层级导出全部字段', () async {
     final a = newRepo('a');
     await seed(a);
     final md = Interop.toMarkdown(await a.allRecords(), await a.watchAllFolders().first);
@@ -214,6 +215,6 @@ void main() {
     expect(md, contains('放在书房抽屉'));
     expect(md, contains('周末去海边'));
     expect(md, contains('- 用户名：me'));
-    expect(md.contains('pw-1-Secret!'), isFalse);
+    expect(md, contains('- 密码：pw-1-Secret!'));
   });
 }

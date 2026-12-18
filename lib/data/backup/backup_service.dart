@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 
-import '../../core/crypto/kdf.dart';
 import '../db/database.dart';
 import '../repositories/record_repository.dart';
 import 'backup_codec.dart';
@@ -34,12 +33,11 @@ class ImportResult {
 
 typedef ProgressCallback = void Function(double progress, String stage);
 
-/// 加密备份的导出与恢复。
+/// 备份的导出与恢复。
 class BackupService {
-  BackupService(this.repo, {this.kdfParams = KdfParams.standard, this.appVersion = '1.0.0'});
+  BackupService(this.repo, {this.appVersion = '1.0.0'});
 
   final RecordRepository repo;
-  final KdfParams kdfParams;
   final String appVersion;
 
   AppDatabase get _db => repo.db;
@@ -48,8 +46,8 @@ class BackupService {
 
   static String _t(DateTime d) => d.toUtc().toIso8601String();
 
-  Future<BackupManifest> export(File out, String password, {ProgressCallback? onProgress}) async {
-    onProgress?.call(0, '正在派生密钥');
+  Future<BackupManifest> export(File out, {ProgressCallback? onProgress}) async {
+    onProgress?.call(0, '正在读取数据');
     final folders = await _db.select(_db.folders).get();
     final records = await _db.select(_db.records).get();
     final atts = await (_db.select(_db.attachments)..orderBy([(a) => OrderingTerm.asc(a.id)])).get();
@@ -66,7 +64,7 @@ class BackupService {
       'counts': {'records': records.length, 'folders': folders.length, 'attachments': atts.length},
     };
 
-    final writer = await BackupWriter.create(out, password, params: kdfParams);
+    final writer = await BackupWriter.create(out);
     try {
       await writer.addJson(manifest);
       await writer.addJson({
@@ -140,22 +138,21 @@ class BackupService {
     return BackupManifest(manifest);
   }
 
-  /// 仅验证密码并读取清单（用于导入前预览）。
-  Future<BackupManifest> inspect(File file, String password) async {
-    final reader = await BackupReader.open(file, password);
+  /// 仅读取清单（用于导入前预览）。
+  Future<BackupManifest> inspect(File file) async {
+    final reader = await BackupReader.open(file);
     final m = BackupManifest(reader.manifest);
     await reader.close();
     return m;
   }
 
   Future<ImportResult> import(
-    File file,
-    String password, {
+    File file, {
     ImportMode mode = ImportMode.merge,
     ProgressCallback? onProgress,
   }) async {
-    onProgress?.call(0, '正在验证备份密码');
-    final reader = await BackupReader.open(file, password);
+    onProgress?.call(0, '正在读取备份');
+    final reader = await BackupReader.open(file);
     final manifest = BackupManifest(reader.manifest);
     final total = (manifest.records + manifest.attachments).clamp(1, 1 << 31);
     var done = 0;

@@ -4,14 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/platform/privacy_channel.dart';
 import '../../../core/util/dates.dart';
 import '../../../data/db/database.dart';
 import '../../../data/models/record_field.dart';
 import '../../../data/models/record_view.dart';
 import '../../../data/repositories/record_repository.dart';
 import '../../../state/providers.dart';
-import '../../../state/session.dart';
 import '../../editor/format_toolbar.dart';
 import '../../editor/md_editing.dart';
 import '../../editor/md_view.dart';
@@ -243,8 +241,11 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
       case 'move':
         await _move();
       case 'copy':
-        await PrivacyChannel.copy([_title.text.trim(), _body.text.trim()].where((s) => s.isNotEmpty).join('\n\n'));
-        if (mounted) showSnack(context, '已复制标题和正文');
+        copyText(
+          context,
+          [_title.text.trim(), _body.text.trim()].where((s) => s.isNotEmpty).join('\n\n'),
+          label: '标题和正文',
+        );
       case 'delete':
         await _delete();
     }
@@ -358,7 +359,6 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
             children: [
               TextField(
-                enableIMEPersonalizedLearning: false,
                 controller: _title,
                 style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
                 textInputAction: TextInputAction.next,
@@ -397,7 +397,6 @@ class _RecordScreenState extends ConsumerState<RecordScreen> {
                       _body.value = MdActions.task(_body.value),
                 },
                 child: TextField(
-                  enableIMEPersonalizedLearning: false,
                   controller: _body,
                   focusNode: _bodyFocus,
                   undoController: _undo,

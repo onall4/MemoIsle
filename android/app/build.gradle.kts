@@ -47,8 +47,3 @@ kotlin {
 flutter {
     source = "../.."
 }
-
-dependencies {
-    // AppCompat 主题：Android 9 以下的生物识别对话框需要它。
-    implementation("androidx.appcompat:appcompat:1.7.1")
-}

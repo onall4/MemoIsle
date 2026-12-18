@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/security/password_strength.dart';
-import '../../../core/security/totp.dart';
 import '../../../core/util/dates.dart';
+import '../../../core/util/totp.dart';
 import '../../../data/models/record_field.dart';
-import '../../widgets/security_widgets.dart';
-import 'password_generator_sheet.dart';
+import '../../widgets/common.dart';
+import '../../widgets/totp_code.dart';
 
 TotpConfig? _totp(String v) {
   try {
@@ -17,12 +15,12 @@ TotpConfig? _totp(String v) {
 }
 
 /// 阅读模式的字段列表：每行一个字段，右侧复制。
-class FieldsView extends ConsumerWidget {
+class FieldsView extends StatelessWidget {
   const FieldsView({super.key, required this.fields});
   final RecordFields fields;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final visible = fields.fields.where((f) => f.value.trim().isNotEmpty).toList();
@@ -51,12 +49,12 @@ class FieldsView extends ConsumerWidget {
                   for (final h in fields.history)
                     ListTile(
                       dense: true,
-                      title: MaskedText(h.value, style: theme.textTheme.bodyMedium),
+                      title: SelectableText(h.value, style: theme.textTheme.bodyMedium),
                       subtitle: Text('${h.label} · ${Dates.dateTime(h.changedAt)} 更换'),
                       trailing: IconButton(
                         tooltip: '复制',
                         icon: const Icon(Icons.content_copy_outlined, size: 18),
-                        onPressed: () => copySecret(ref, context, h.value, label: '旧值'),
+                        onPressed: () => copyText(context, h.value, label: '旧值'),
                       ),
                     ),
                 ],
@@ -69,35 +67,24 @@ class FieldsView extends ConsumerWidget {
   }
 }
 
-class _FieldViewRow extends ConsumerWidget {
+class _FieldViewRow extends StatelessWidget {
   const _FieldViewRow({required this.field});
   final RecordField field;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final f = field;
     final valueStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.35);
 
     Widget value;
-    Widget? note;
     switch (f.type) {
       case FieldType.totp:
         final cfg = _totp(f.value);
         value = cfg == null
             ? Text('密钥无效', style: TextStyle(color: cs.error))
             : Align(alignment: Alignment.centerLeft, child: TotpCodeView(config: cfg));
-      case FieldType.password || FieldType.secret:
-        value = MaskedText(f.value, style: valueStyle);
-        if (f.type == FieldType.password) {
-          final s = PasswordStrength.evaluate(f.value);
-          if (s.score <= 1) {
-            note = Text('这个密码较弱', style: theme.textTheme.bodySmall?.copyWith(color: cs.error));
-          } else if (f.changedAt != null && DateTime.now().difference(f.changedAt!).inDays > 365) {
-            note = Text('已超过一年未更换', style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant));
-          }
-        }
       default:
         value = SelectableText(f.value, style: valueStyle);
     }
@@ -112,7 +99,6 @@ class _FieldViewRow extends ConsumerWidget {
               children: [
                 Text(f.displayLabel, style: theme.textTheme.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                 value,
-                ?note,
               ],
             ),
           ),
@@ -120,9 +106,7 @@ class _FieldViewRow extends ConsumerWidget {
             IconButton(
               tooltip: '复制',
               icon: const Icon(Icons.content_copy_outlined, size: 20),
-              onPressed: () => f.type.isSecret
-                  ? copySecret(ref, context, f.value, label: f.displayLabel)
-                  : copyPlain(context, f.value, label: f.displayLabel),
+              onPressed: () => copyText(context, f.value, label: f.displayLabel),
             ),
         ],
       ),
@@ -134,18 +118,14 @@ class _FieldViewRow extends ConsumerWidget {
 class FieldEdit {
   FieldEdit(RecordField f)
       : type = f.type,
-        changedAt = f.changedAt,
         label = TextEditingController(text: f.label),
-        value = TextEditingController(text: f.value),
-        obscure = f.type.isSecret && f.value.isNotEmpty;
+        value = TextEditingController(text: f.value);
 
   FieldType type;
-  final DateTime? changedAt;
   final TextEditingController label;
   final TextEditingController value;
-  bool obscure;
 
-  RecordField toField() => RecordField(type: type, label: label.text.trim(), value: value.text, changedAt: changedAt);
+  RecordField toField() => RecordField(type: type, label: label.text.trim(), value: value.text);
 
   void dispose() {
     label.dispose();
@@ -197,10 +177,7 @@ class _FieldEditRowState extends State<FieldEditRow> {
     if (r == 'delete') {
       widget.onRemove();
     } else if (r is FieldType && r != e.type) {
-      setState(() {
-        e.type = r;
-        e.obscure = false;
-      });
+      setState(() => e.type = r);
       widget.onChanged();
     }
   }
@@ -209,7 +186,8 @@ class _FieldEditRowState extends State<FieldEditRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final secret = e.type.isSecret && e.type != FieldType.totp;
+    // 密码和密钥要逐字输入，不做自动更正与联想。
+    final literal = e.type == FieldType.password || e.type == FieldType.totp;
     final cfg = e.type == FieldType.totp ? _totp(e.value.text) : null;
 
     return Padding(
@@ -223,7 +201,6 @@ class _FieldEditRowState extends State<FieldEditRow> {
               const SizedBox(width: 6),
               Expanded(
                 child: TextField(
-                  enableIMEPersonalizedLearning: false,
                   controller: e.label,
                   onChanged: (_) => widget.onChanged(),
                   style: theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant),
@@ -247,14 +224,12 @@ class _FieldEditRowState extends State<FieldEditRow> {
             ],
           ),
           TextField(
-            enableIMEPersonalizedLearning: false,
             controller: e.value,
-            obscureText: secret && e.obscure,
-            autocorrect: !e.type.isSecret,
-            enableSuggestions: !e.type.isSecret,
+            autocorrect: !literal,
+            enableSuggestions: !literal,
             keyboardType: e.type.keyboard,
-            maxLines: secret ? 1 : null,
-            style: secret ? const TextStyle(fontFamily: 'monospace') : null,
+            maxLines: literal ? 1 : null,
+            style: literal ? const TextStyle(fontFamily: 'monospace') : null,
             onChanged: (_) {
               setState(() {});
               widget.onChanged();
@@ -263,34 +238,8 @@ class _FieldEditRowState extends State<FieldEditRow> {
               isDense: true,
               hintText: e.type == FieldType.totp ? '密钥或 otpauth:// 链接' : null,
               errorText: e.type == FieldType.totp && e.value.text.trim().isNotEmpty && cfg == null ? '不是有效的两步验证密钥' : null,
-              suffixIcon: secret
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: e.obscure ? '显示' : '隐藏',
-                          icon: Icon(e.obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined, size: 20),
-                          onPressed: () => setState(() => e.obscure = !e.obscure),
-                        ),
-                        if (e.type == FieldType.password)
-                          IconButton(
-                            tooltip: '生成密码',
-                            icon: const Icon(Icons.casino_outlined, size: 20),
-                            onPressed: () async {
-                              final v = await showPasswordGenerator(context);
-                              if (v == null) return;
-                              e.value.text = v;
-                              setState(() => e.obscure = false);
-                              widget.onChanged();
-                            },
-                          ),
-                      ],
-                    )
-                  : null,
             ),
           ),
-          if (e.type == FieldType.password && e.value.text.isNotEmpty)
-            Padding(padding: const EdgeInsets.only(top: 6), child: StrengthMeter(password: e.value.text)),
           if (cfg != null)
             Padding(padding: const EdgeInsets.only(top: 6), child: TotpCodeView(config: cfg, compact: true)),
         ],

@@ -7,11 +7,10 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/util/temp_files.dart';
 import '../../../data/db/database.dart';
 import '../../../data/models/record_view.dart';
-import '../../lock_guard.dart';
+import '../../widgets/attachment_image.dart';
 import '../../widgets/common.dart';
-import '../../widgets/secure_image.dart';
 
-/// 从相册或相机取照片。选择器留在缓存目录的明文副本会立即删除。
+/// 从相册或相机取照片。选择器留在缓存目录的副本会随即清理。
 Future<List<AttachmentDraft>> pickPhotos(BuildContext context) async {
   final camera = await showModalBottomSheet<bool>(
     context: context,
@@ -39,13 +38,13 @@ Future<List<AttachmentDraft>> pickPhotos(BuildContext context) async {
   final picker = ImagePicker();
   final tempBefore = await TempFiles.snapshot();
   try {
-    final files = await LockGuard.run(() async {
-      if (camera) {
-        final f = await picker.pickImage(source: ImageSource.camera, maxWidth: 2048, maxHeight: 2048, imageQuality: 85);
-        return f == null ? <XFile>[] : [f];
-      }
-      return picker.pickMultiImage(maxWidth: 2048, maxHeight: 2048, imageQuality: 85, limit: 9);
-    });
+    final List<XFile> files;
+    if (camera) {
+      final f = await picker.pickImage(source: ImageSource.camera, maxWidth: 2048, maxHeight: 2048, imageQuality: 85);
+      files = [?f];
+    } else {
+      files = await picker.pickMultiImage(maxWidth: 2048, maxHeight: 2048, imageQuality: 85, limit: 9);
+    }
     final out = <AttachmentDraft>[];
     for (final f in files) {
       final bytes = await f.readAsBytes();
@@ -106,7 +105,7 @@ class PhotoStrip extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                   child: a.bytes != null
                       ? Image.memory(a.bytes!, fit: BoxFit.cover, cacheWidth: 250)
-                      : SecureImage(uid: a.existing!.uid, cacheWidth: 84),
+                      : AttachmentImage(uid: a.existing!.uid, cacheWidth: 84),
                 ),
               ),
               Positioned(
@@ -160,7 +159,7 @@ class PhotoGrid extends StatelessWidget {
           pageBuilder: (_, _, _) => PhotoViewer(attachments: attachments, initial: i),
           transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
         )),
-        child: SecureImage(
+        child: AttachmentImage(
           uid: attachments[i].uid,
           cacheWidth: single ? 600 : 200,
           borderRadius: BorderRadius.circular(6),
@@ -206,7 +205,7 @@ class _PhotoViewerState extends State<PhotoViewer> {
         onPageChanged: (i) => setState(() => _index = i),
         itemBuilder: (_, i) => InteractiveViewer(
           maxScale: 5,
-          child: Center(child: SecureImage(uid: widget.attachments[i].uid, fit: BoxFit.contain)),
+          child: Center(child: AttachmentImage(uid: widget.attachments[i].uid, fit: BoxFit.contain)),
         ),
       ),
     );

@@ -30,31 +30,33 @@ void main() {
 
   group('RecordFields', () {
     test('编码往返', () {
-      final f = RecordFields(fields: [
-        const RecordField(type: FieldType.text, label: '用户名', value: '张三'),
-        RecordField(type: FieldType.password, label: '密码', value: 'p', changedAt: DateTime(2025, 1, 1)),
+      const f = RecordFields(fields: [
+        RecordField(type: FieldType.text, label: '用户名', value: '张三'),
+        RecordField(type: FieldType.password, label: '密码', value: 'p'),
       ]);
       final g = RecordFields.decode(f.encode());
       expect(g.fields.length, 2);
       expect(g.fields[0].value, '张三');
       expect(g.fields[1].type, FieldType.password);
-      expect(g.fields[1].changedAt, DateTime(2025, 1, 1));
+      expect(g.fields[1].value, 'p');
       expect(RecordFields.decode(null).isEmpty, isTrue);
       expect(RecordFields.empty.encode(), isNull);
     });
 
-    test('摘要与搜索文本跳过敏感字段', () {
+    test('摘要跳过密码；搜索文本包含密码但不含两步验证密钥', () {
       const f = RecordFields(fields: [
-        RecordField(type: FieldType.secret, label: '卡号', value: '6222'),
+        RecordField(type: FieldType.password, label: '密码', value: '6222'),
+        RecordField(type: FieldType.totp, label: '两步验证', value: 'JBSWY3DPEHPK3PXP'),
         RecordField(type: FieldType.url, label: '网址', value: 'https://github.com/login'),
         RecordField(type: FieldType.text, label: '位置', value: '书房'),
       ]);
       expect(f.summary, 'github.com');
-      expect(f.searchableText.contains('6222'), isFalse);
+      expect(f.searchableText, contains('密码 6222'));
+      expect(f.searchableText, isNot(contains('JBSWY3DPEHPK3PXP')));
       expect(f.searchableText, contains('位置 书房'));
     });
 
-    test('敏感字段历史最多保留 20 条', () {
+    test('密码字段历史最多保留 20 条', () {
       var prev = const RecordFields(fields: [RecordField(type: FieldType.password, label: '密码', value: 'p0')]);
       for (var i = 1; i <= 25; i++) {
         prev = RecordFields(fields: [RecordField(type: FieldType.password, label: '密码', value: 'p$i')])

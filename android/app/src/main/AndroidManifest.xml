@@ -1,21 +1,9 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 生物识别解锁 -->
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-
-    <!--
-      纯本地：不备份到 Google 云端，也不允许 adb backup / 设备间迁移。
-      数据只能通过应用内的"加密备份"导出。
-    -->
     <application
         android:label="MemoIsle"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:allowBackup="false"
-        android:fullBackupContent="false"
-        android:dataExtractionRules="@xml/data_extraction_rules"
-        tools:replace="android:allowBackup">
+        android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"

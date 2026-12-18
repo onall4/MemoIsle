@@ -40,7 +40,7 @@ class Records extends Table {
   DateTimeColumn get deletedAt => dateTime().nullable()();
 }
 
-/// 附件元数据；文件本身单独加密存放在 attachments/ 目录。
+/// 附件元数据；文件本身存放在 attachments/ 目录。
 @DataClassName('AttachmentRow')
 class Attachments extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -54,7 +54,7 @@ class Attachments extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-/// 加密数据库中的小型键值表（例如上次备份时间）。
+/// 小型键值表（例如上次备份时间）。
 @DataClassName('MetaRow')
 class Meta extends Table {
   TextColumn get key => text()();
@@ -87,7 +87,6 @@ class AppDatabase extends _$AppDatabase {
       );
 
   /// 全文索引：trigram 分词器能对中文做子串匹配（无需分词词典）。
-  /// 索引本身也在加密数据库中。只收录非敏感文本，绝不包含密码。
   Future<void> createSearchIndex() => customStatement(
         "CREATE VIRTUAL TABLE IF NOT EXISTS record_search USING fts5(title, content, tokenize = 'trigram')",
       );

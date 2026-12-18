@@ -144,41 +144,11 @@ class TrashItem {
   String get name => folder?.name ?? record!.displayTitle;
 }
 
-class VaultStats {
-  const VaultStats({required this.records, required this.folders, required this.attachments});
+class RecordStats {
+  const RecordStats({required this.records, required this.folders, required this.attachments});
   final int records;
   final int folders;
   final int attachments;
 
-  static const empty = VaultStats(records: 0, folders: 0, attachments: 0);
-}
-
-/// 指向某条记录中的某个密码字段。
-class PasswordRef {
-  const PasswordRef(this.record, this.field);
-  final RecordView record;
-  final RecordField field;
-}
-
-/// 密码检查结果。
-class AuditReport {
-  const AuditReport({required this.weak, required this.reused, required this.old, required this.total});
-
-  final List<PasswordRef> weak;
-
-  /// 使用相同密码的分组。
-  final List<List<PasswordRef>> reused;
-  final List<PasswordRef> old;
-
-  int get reusedCount => reused.fold(0, (n, g) => n + g.length);
-
-  /// 密码字段总数。
-  final int total;
-
-  /// 有问题的记录数（同一记录多种问题只算一次）。
-  int get issueCount => {
-        ...weak.map((e) => e.record.id),
-        for (final g in reused) ...g.map((e) => e.record.id),
-        ...old.map((e) => e.record.id),
-      }.length;
+  static const empty = RecordStats(records: 0, folders: 0, attachments: 0);
 }
